@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>شخبطة — ارسم وخمّن مع أصحابك</title>
+<meta name="claude:search" content="شخبطة: لعبة رسم وتخمين جماعية بالعربية. لاعب يرسم كلمة سرية والباقون يخمنونها بالكتابة قبل انتهاء الوقت، مع نقاط وتلميحات وجولات. تُلعب على جهاز واحد بالتناوب أو عبر النت بين الجوالات. Drawing and guessing party game, Pictionary style.">
+<meta name="theme-color" content="#ffc93c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="شخبطة">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffc93c'/%3E%3Cpath d='M12 40c8-20 14 10 22-8s14 12 18-6' stroke='%23222' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<div id="app">
+
+<!-- ============ الشاشة الرئيسية ============ -->
+<section id="home" class="screen on">
+  <div class="hero">
+    <h1 class="logo"><span data-t="title">شخبطة</span>
+      <svg class="squiggle" viewBox="0 0 300 30" aria-hidden="true"><path d="M5 20 C30 0 45 30 70 15 S110 0 135 18 S180 30 205 12 S260 2 295 18" /></svg>
+    </h1>
+    <p class="tag" data-t="tagline">ارسم، خمّن، واضحك مع أصحابك</p>
+    <canvas id="heroDoodle" width="600" height="220" aria-hidden="true"></canvas>
+  </div>
+  <div class="card me-card">
+    <label for="nameIn" data-t="yourName">اسمك</label>
+    <input id="nameIn" maxlength="16" autocomplete="nickname" data-ph="namePh" placeholder="اكتب اسمك">
+    <div class="avatars" id="avatars"></div>
+  </div>
+  <div class="actions">
+    <button class="btn big primary" id="createBtn" data-t="create">أنشئ غرفة</button>
+    <div class="joinrow">
+      <input id="codeIn" maxlength="6" autocapitalize="characters" autocomplete="off" data-ph="codePh" placeholder="رمز الغرفة" dir="ltr">
+      <button class="btn" id="joinBtn" data-t="join">انضم</button>
+    </div>
+    <button class="btn ghost" id="soloBtn" data-t="solo">جهاز واحد للجميع</button>
+    <button class="btn ghost" id="practiceBtn" data-t="practice">تدرّب مع لاعبين آليين</button>
+  </div>
+  <p class="note" id="netNote"></p>
+  <footer class="foot">
+    <button class="link" id="langBtn">English</button> ·
+    <button class="link" id="howBtn" data-t="how">طريقة اللعب</button> ·
+    <button class="link" id="soundBtn"></button>
+  </footer>
+</section>
+
+<!-- ============ الانتظار قبل البدء ============ -->
+<section id="lobby" class="screen">
+  <header class="bar">
+    <button class="icon" id="leaveBtn1" aria-label="خروج">✕</button>
+    <h2 data-t="lobby">غرفة الانتظار</h2>
+    <span></span>
+  </header>
+  <div class="lobby-grid">
+    <div class="card room">
+      <div class="small" data-t="roomCode">رمز الغرفة</div>
+      <div class="code" id="roomCode" dir="ltr">-----</div>
+      <div class="row">
+        <button class="btn" id="copyLink" data-t="copyLink">انسخ رابط الدعوة</button>
+        <button class="btn" id="shareLink" data-t="share">شارك</button>
+      </div>
+      <canvas id="qr" width="164" height="164" aria-label="QR"></canvas>
+      <p class="small muted" data-t="inviteHint">أرسل الرابط لأصحابك، أو يكتبون الرمز في الشاشة الرئيسية.</p>
+    </div>
+    <div class="card">
+      <h3><span data-t="players">اللاعبون</span> <span id="pCount" class="muted"></span></h3>
+      <ul class="plist" id="lobbyPlayers"></ul>
+    </div>
+    <div class="card lchat">
+      <h3 data-t="lobbyChat">دردشة الشلة</h3>
+      <div class="log" id="lobbyLog"></div>
+      <form class="say" id="lobbySay"><input id="lobbyIn" maxlength="80" autocomplete="off" enterkeyhint="send" data-ph="chatAll" placeholder="اكتب رسالة"><button class="btn primary" data-t="send">أرسل</button></form>
+    </div>
+    <div class="card settings" id="settingsCard">
+      <h3 data-t="settings">الإعدادات</h3>
+      <div class="set"><label data-t="wordLang">لغة الكلمات</label>
+        <div class="seg" id="sLang"><button data-v="ar">العربية</button><button data-v="en">English</button></div></div>
+      <div class="set"><label data-t="drawTime">وقت الرسم</label>
+        <div class="seg" id="sTime"><button data-v="45">45</button><button data-v="60">60</button><button data-v="80">80</button><button data-v="100">100</button><button data-v="120">120</button></div></div>
+      <div class="set"><label data-t="rounds">عدد الأدوار</label>
+        <div class="seg" id="sRounds"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div></div>
+      <div class="set"><label data-t="diff">صعوبة الكلمات</label>
+        <div class="seg" id="sDiff"><button data-v="0" data-t="diffMix">منوعة</button><button data-v="1" data-t="lv1s">سهلة</button><button data-v="2" data-t="lv2s">متوسطة</button><button data-v="3" data-t="lv3s">صعبة</button></div></div>
+      <div class="set"><label data-t="goal">نهاية اللعبة</label>
+        <div class="seg" id="sGoal"><button data-v="0" data-t="byRounds">بالأدوار</button><button data-v="150">150</button><button data-v="300">300</button><button data-v="500">500</button></div></div>
+      <div class="set"><label data-t="hints">التلميحات</label>
+        <div class="seg" id="sHints"><button data-v="0">0</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+      <div class="set col"><label data-t="cats">الفئات</label><div class="chips" id="sCats"></div></div>
+      <div class="set col"><label for="sCustom" data-t="custom">كلماتكم الخاصة (افصل بفاصلة)</label>
+        <textarea id="sCustom" rows="2" data-ph="customPh" placeholder="مثال: سيارة أبو فهد، استراحة الشباب، بيت جدي"></textarea>
+        <label class="check"><input type="checkbox" id="sCustomOnly"> <span data-t="customOnly">استخدم كلماتنا فقط</span></label></div>
+    </div>
+  </div>
+  <div class="lobby-foot">
+    <button class="btn big primary" id="startBtn" data-t="start">ابدأ اللعب</button>
+    <p class="muted center" id="waitHost"></p>
+  </div>
+</section>
+
+<!-- ============ إعداد جهاز واحد ============ -->
+<section id="soloSetup" class="screen">
+  <header class="bar">
+    <button class="icon" id="leaveBtn2" aria-label="رجوع">✕</button>
+    <h2 data-t="solo">جهاز واحد للجميع</h2><span></span>
+  </header>
+  <div class="lobby-grid">
+    <div class="card">
+      <h3 data-t="whoPlays">من يلعب؟</h3>
+      <p class="small muted" data-t="soloHint">الجوال يدور بينكم: واحد يرسم والباقون يخمّنون بصوت عالٍ، ثم تضغطون اسم من عرفها.</p>
+      <ul class="plist" id="soloPlayers"></ul>
+      <div class="joinrow"><input id="soloName" maxlength="16" data-ph="addPh" placeholder="اسم لاعب"><button class="btn" id="soloAdd" data-t="add">أضف</button></div>
+    </div>
+    <div class="card settings" id="soloSettings"></div>
+  </div>
+  <div class="lobby-foot"><button class="btn big primary" id="soloStart" data-t="start">ابدأ اللعب</button></div>
+</section>
+
+<!-- ============ اللعب ============ -->
+<section id="game" class="screen">
+  <header class="gbar">
+    <button class="icon" id="menuBtn" aria-label="القائمة">☰</button>
+    <div class="round" id="roundLbl"></div>
+    <div class="word" id="wordBox" aria-live="polite"></div>
+    <div class="timer" id="timer"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" class="track"/><circle cx="20" cy="20" r="17" class="prog" id="timerArc"/></svg><b id="timerTxt">0</b></div>
+  </header>
+  <div class="ggrid">
+    <aside class="players" id="gPlayers"></aside>
+    <div class="stage">
+      <div class="boardwrap" id="boardWrap">
+        <canvas id="board"></canvas>
+        <div class="ovl" id="ovl"></div>
+        <div class="floaters" id="floaters"></div>
+      </div>
+      <div class="tools" id="tools">
+        <div class="toolset">
+          <button data-tool="pen" class="on" title="قلم"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg></button>
+          <button data-tool="eraser" title="ممحاة"><svg viewBox="0 0 24 24"><path d="M3 17l8-8 6 6-4 4H7z M11 9l4-4 6 6-4 4"/></svg></button>
+          <button data-tool="fill" title="تعبئة"><svg viewBox="0 0 24 24"><path d="M5 12l7-7 7 7-7 7z M19 15c1 2 2 3 2 4a2 2 0 01-4 0c0-1 1-2 2-4z"/></svg></button>
+          <button data-tool="line" title="خط"><svg viewBox="0 0 24 24"><path d="M4 20L20 4"/></svg></button>
+          <button data-tool="rect" title="مستطيل"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12"/></svg></button>
+          <button data-tool="oval" title="دائرة"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="7"/></svg></button>
+        </div>
+        <div class="sizes" id="sizes"></div>
+        <div class="colors" id="colors"></div>
+        <div class="toolset">
+          <button id="undoBtn" title="تراجع"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5 M4 9h11a5 5 0 010 10h-3"/></svg></button>
+          <button id="redoBtn" title="إعادة"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5 M20 9H9a5 5 0 000 10h3"/></svg></button>
+          <button id="clearBtn" title="مسح الكل"><svg viewBox="0 0 24 24"><path d="M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13"/></svg></button>
+          <button id="hintBtn" class="txt" data-t="hintBtn">تلميح</button>
+          <button id="skipBtn" class="txt" data-t="skipBtn">تخطَّ</button>
+        </div>
+      </div>
+      <div class="sologuess" id="soloGuess"></div>
+      <div class="react" id="reactBar">
+        <button id="likeBtn" aria-label="أعجبني">👍</button>
+        <button id="dislikeBtn" aria-label="لم يعجبني">👎</button>
+        <button id="lolBtn" aria-label="ضحك">😂</button>
+        <button id="wowBtn" aria-label="رائع">🔥</button>
+        <button id="voteBtn" class="txt" data-t="voteSkip">تصويت لتخطي الرسام</button>
+      </div>
+    </div>
+    <div class="chat" id="chatPane">
+      <div class="log" id="chatLog" aria-live="polite"></div>
+      <form class="say" id="sayForm"><input id="sayIn" maxlength="80" autocomplete="off" enterkeyhint="send" data-ph="guessPh" placeholder="اكتب تخمينك هنا"><button class="btn primary" data-t="send">أرسل</button></form>
+    </div>
+  </div>
+</section>
+
+<!-- ============ قوائم ============ -->
+<div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/words.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/net.js"></script>
+<script src="js/board.js"></script>
+<script src="js/sound.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/practice.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

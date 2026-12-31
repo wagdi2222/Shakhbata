@@ -133,6 +133,9 @@ label{font-weight:700}
 
 .ovl{position:absolute;inset:0;display:none;place-items:center;background:rgba(255,201,60,.92);padding:12px;overflow:auto}
 .ovl.on{display:grid}
+.ovl.full{position:fixed;inset:0;z-index:40;place-items:start center;padding:16px 12px calc(16px + env(safe-area-inset-bottom));background:var(--sun)}
+.ovl.full .pane{margin:0 auto}
+.acts{position:sticky;top:0;z-index:2;background:var(--sun);padding:6px 0;width:100%}
 .pane{text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:520px}
 .pane h2{font-size:clamp(22px,4vw,34px)}
 .pane p{margin:0}

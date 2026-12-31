@@ -122,6 +122,7 @@
         case 'settings': if (isHost && this.phase === 'lobby') { this.setSettings(m.s); this.sync(); } break;
         case 'start': if (isHost && (this.phase === 'lobby' || this.phase === 'over')) this.start(); break;
         case 'lobby': if (isHost) this.toLobby('host'); break;
+        case 'again': if (this.phase === 'over' && !this.flood(p, 'a')) this.sys('again', { name: p.name }); break;
         case 'kick': if (isHost && m.id !== this.hostId && this.players.has(m.id)) { this.send(m.id, { t: 'kicked' }); if (this.players.get(m.id).token) this.banned.add(this.players.get(m.id).token); const n = this.players.get(m.id).name; this.leave(m.id, true); this.sys('kick', { name: n }); this.sync(); } break;
         case 'choose': if (isDrawer && this.phase === 'choosing') this.beginDrawing(m.i | 0); break;
         case 'reroll': if (isDrawer && this.phase === 'choosing' && !this.rerolled) { this.rerolled = true; this.choices = this.pickWords(this.settings.choices); this.sync(); } break;

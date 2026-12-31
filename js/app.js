@@ -335,11 +335,13 @@
     } else if (s.phase === 'over') {
       const r = [...s.players].sort((a, b) => b.score - a.score), isHost = A.me === s.host || solo;
       const pod = [r[1], r[0], r[2]].map((p, i) => p ? `<div class="pod p${[2, 1, 3][i]}">${avatarHTML(p.avatar, 'lg')}<b>${esc(p.name)}</b><span>${p.score}</span><div class="step">${[2, 1, 3][i]}</div></div>` : '<div class="pod"></div>').join('');
-      h = `<div class="pane over"><h2>${t('gameOver')}</h2><div class="podium">${pod}</div><ol class="rest" start="4">${r.slice(3).map(p => `<li>${esc(p.name)} <span>${p.score}</span></li>`).join('')}</ol>${awardsHTML(s.awards)}${galleryHTML()}${isHost ? `<div class="row"><button class="btn primary" data-o="again">${t('again')}</button>${A.practice ? `<button class="btn" data-o="home">${t('leave')}</button>` : `<button class="btn" data-o="lobby">${t('toLobby')}</button>`}</div>` : `<p class="small">${t('waitHost')}</p>`}</div>`;
+      const acts = isHost ? `<div class="row acts"><button class="btn big primary" data-o="again">${t('again')}</button>${A.practice ? `<button class="btn" data-o="home">${t('leave')}</button>` : `<button class="btn" data-o="lobby">${t('toLobby')}</button>`}</div>` : `<div class="row acts"><button class="btn primary" data-o="ready">${t('wantAgain')}</button></div><p class="small">${t('waitHostAgain')}</p>`;
+      h = `<div class="pane over"><h2>${t('gameOver')}</h2>${acts}<div class="podium">${pod}</div><ol class="rest" start="4">${r.slice(3).map(p => `<li>${esc(p.name)} <span>${p.score}</span></li>`).join('')}</ol>${awardsHTML(s.awards)}${galleryHTML()}</div>`;
       if (!A.confettiDone) { A.confettiDone = true; confetti(); }
     }
     if (s.phase !== 'over') A.confettiDone = false;
     o.classList.toggle('on', !!h);
+    o.classList.toggle('full', s.phase === 'over');
     if (o.dataset.h !== h) { o.innerHTML = h; o.dataset.h = h; }
   }
   $('ovl').addEventListener('click', e => {
@@ -352,6 +354,7 @@
     else if (a === 'lobby') send({ t: 'lobby' });
     else if (a === 'next') soloNext();
     else if (a === 'home') resetAll();
+    else if (a === 'ready') { send({ t: 'again' }); b.disabled = true; b.textContent = t('sentAgain'); }
     else if (a === 'replay') replay(A.gallery[+b.dataset.i]);
     else if (a === 'collage') shareCollage();
   });
@@ -444,7 +447,7 @@
   function addChat(m) {
     const log = $('chatLog'); let h = '', cls = m.k;
     if (m.k === 'msg' || m.k === 'inner') { h = `${avatarHTML(m.a, 'sm')}<b><bdi>${esc(m.n)}</bdi>:</b> <bdi>${esc(m.x)}</bdi>`; if (m.id !== A.me) SK.Sound.msg(); }
-    else if (m.k === 'sys') { if (m.s === 'lobby' && m.why === 'few') h = t('lobby_few'); else h = t('sys_' + m.s, { name: '<bdi>' + esc(m.name) + '</bdi>', n: m.n, of: m.of }); if (m.s === 'join') SK.Sound.join(); }
+    else if (m.k === 'sys') { if (m.s === 'lobby' && m.why === 'few') h = t('lobby_few'); else h = t('sys_' + m.s, { name: '<bdi>' + esc(m.name) + '</bdi>', n: m.n, of: m.of }); if (m.s === 'join') SK.Sound.join(); if (m.s === 'again' && A.st && A.me === A.st.host) { toast(t('sys_again', { name: m.name }), 3000); SK.Sound.join(); } }
     else if (m.k === 'correct') { h = `${avatarHTML(m.a, 'sm')}<b>${t('correct', { name: '<bdi>' + esc(m.n) + '</bdi>', pts: '<bdi dir="ltr">+' + (m.pts | 0) + '</bdi>' })}</b>`; m.id === A.me ? SK.Sound.mine() : SK.Sound.correct(); if (m.id === A.me) { floater('🎉'); buzz([30, 40, 60]); } }
     else if (m.k === 'close') { h = t('closeG', { x: esc(m.x) }); SK.Sound.close(); }
     else return;

@@ -39,6 +39,7 @@
   }
 
   // صعوبة الكلمة: 1 سهلة، 2 متوسطة، 3 صعبة (الأفعال صعبة دائمًا)
+  const RECENT_MAX = 600;
   function level(w) { if (LEVELMAP[w]) return LEVELMAP[w]; const n = [...String(w).replace(/\s/g, '')].length; return n <= 3 ? 1 : n <= 5 ? 2 : 3; }
   const MULT = { 1: 1, 2: 1.15, 3: 1.3 };
   const DEFAULTS = { lang: 'ar', cats: ['easy', 'medium', 'hard', 'animals', 'food', 'home', 'heritage', 'nature', 'transport'], drawTime: 80, rounds: 3, choices: 3, hints: 2, goal: 0, diff: 0, custom: '', customOnly: false, maxPlayers: 12 };
@@ -59,6 +60,9 @@
       this.revealed = []; this.deadline = 0; this.phaseStart = 0;
       this.guessed = []; this.turnPts = {};
       this.ops = []; this.used = new Set();
+      // كلمات ظهرت مؤخرًا (اختيارات ورسمات) من الأقدم للأحدث؛ تبقى بين الألعاب وتُحفظ في الجهاز
+      this.recent = Array.isArray(o.recent) ? o.recent.filter(w => typeof w === 'string').slice(-RECENT_MAX) : [];
+      this.onRecent = o.onRecent || null;
       this.lastWord = null; this.hintsGiven = 0; this.votes = new Set(); this.likes = new Set(); this.dislikes = new Set();
       this.seq = 0; this.banned = new Set();
     }
@@ -197,8 +201,16 @@
       return all;
     }
     pickWords(n) {
-      let pool = this.pool().filter(w => !this.used.has(w));
-      if (pool.length < n) { this.used.clear(); pool = this.pool(); }
+      const all = this.pool(), cur = this.choices || [];
+      const rank = new Map(this.recent.map((w, i) => [w, i]));
+      // أولًا: كلمات لم تظهر مؤخرًا ولم تُرسم في هذه اللعبة
+      let pool = all.filter(w => !rank.has(w) && !this.used.has(w) && !cur.includes(w));
+      if (pool.length < n * 4) {
+        // القائمة قاربت النفاد: أضف أقدم الكلمات ظهورًا (النصف الأقدم فقط) لتبقى الكلمات القريبة بعيدة
+        const old = all.filter(w => rank.has(w) && !this.used.has(w) && !cur.includes(w)).sort((a, b) => rank.get(a) - rank.get(b));
+        pool = pool.concat(old.slice(0, Math.max(n * 4 - pool.length, Math.ceil(old.length / 2))));
+      }
+      if (pool.length < n) { this.used.clear(); pool = all.filter(w => !cur.includes(w)); if (pool.length < n) pool = all.slice(); }
       const out = [];
       // في الوضع المختلط: كلمة من كل مستوى إن أمكن (سهلة، متوسطة، صعبة)
       if (!this.settings.diff && n >= 3) for (const lv of [1, 2, 3]) {
@@ -206,7 +218,15 @@
         const w = opts[Math.floor(this.rand() * opts.length)]; out.push(w); pool.splice(pool.indexOf(w), 1);
       }
       while (out.length < n && pool.length) { const i = Math.floor(this.rand() * pool.length); out.push(pool.splice(i, 1)[0]); }
+      // اخلط الترتيب حتى لا تأتي السهلة أولًا دائمًا
+      for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+      this.markRecent(out);
       return out;
+    }
+    markRecent(words) {
+      for (const w of words) { const i = this.recent.indexOf(w); if (i >= 0) this.recent.splice(i, 1); this.recent.push(w); }
+      if (this.recent.length > RECENT_MAX) this.recent.splice(0, this.recent.length - RECENT_MAX);
+      if (this.onRecent) try { this.onRecent(this.recent); } catch (e) {}
     }
     beginDrawing(i) {
       if (!this.choices || !this.choices.length) return;
@@ -396,13 +416,13 @@
     }
     // حفظ واستعادة الغرفة إذا أعاد المضيف تحميل الصفحة
     save() {
-      return { v: 1, settings: this.settings, players: [...this.players.values()].map(p => Object.assign({}, p)), order: this.order, round: this.round, turnIdx: this.turnIdx, used: [...this.used], seq: this.seq, phase: this.phase };
+      return { v: 1, settings: this.settings, players: [...this.players.values()].map(p => Object.assign({}, p)), order: this.order, round: this.round, turnIdx: this.turnIdx, used: [...this.used], recent: this.recent.slice(-RECENT_MAX), seq: this.seq, phase: this.phase };
     }
     static restore(d, o) {
       const g = new GameHost(o);
       Object.assign(g.settings, d.settings || {});
       for (const p of d.players || []) { p.connected = false; p.goneAt = g.now(); g.players.set(p.id, p); }
-      g.order = d.order || []; g.round = d.round || 0; g.turnIdx = d.turnIdx == null ? -1 : d.turnIdx; g.used = new Set(d.used || []); g.seq = d.seq || g.players.size;
+      g.order = d.order || []; g.round = d.round || 0; g.turnIdx = d.turnIdx == null ? -1 : d.turnIdx; g.used = new Set(d.used || []); if (Array.isArray(d.recent) && d.recent.length > g.recent.length) g.recent = d.recent.slice(-RECENT_MAX); g.seq = d.seq || g.players.size;
       if (d.phase === 'lobby' || d.phase === 'over' || !g.round) g.phase = d.phase === 'over' ? 'over' : 'lobby';
       else { g.phase = 'reveal'; g.lastWord = ''; g.lastWhy = 'resume'; g.phaseStart = g.now(); g.deadline = g.now() + 12000; }
       return g;

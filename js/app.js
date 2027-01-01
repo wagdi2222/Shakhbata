@@ -70,7 +70,7 @@
   function startHost(code, attempt, saved) {
     toast(t('creating')); A.busy = true;
     A.mode = 'host'; A.code = code; A.me = 'H';
-    const opts = { hostId: 'H', settings: settingsSaved, send: (id, m) => { if (id === 'H') { queueMicrotask(() => recv(m)); if (m.t === 'state') saveHost(); } else A.hostNet && A.hostNet.send(id, m); } };
+    const opts = { hostId: 'H', settings: settingsSaved, recent: store.get('sk-recent', []), onRecent: saveRecent, send: (id, m) => { if (id === 'H') { queueMicrotask(() => recv(m)); if (m.t === 'state') saveHost(); } else A.hostNet && A.hostNet.send(id, m); } };
     A.game = saved ? SK.GameHost.restore(saved, opts) : new SK.GameHost(opts);
     A.hostNet = NET.host(code, {
       onReady() {
@@ -97,6 +97,8 @@
     });
   }
   let saveT = null;
+  // الكلمات التي ظهرت مؤخرًا تُحفظ في الجهاز حتى لا تتكرر في الألعاب والغرف التالية
+  function saveRecent(list) { store.set('sk-recent', list); }
   function saveHost(now) {
     if (A.mode !== 'host' || !A.game || A.practice) return;
     const doSave = () => { saveT = null; try { sessionStorage.setItem('sk-hostsave', JSON.stringify({ code: A.code, at: Date.now(), data: A.game.save() })); } catch (e) {} };
@@ -114,14 +116,22 @@
   // ---------- التدريب مع لاعبين آليين ----------
   $('practiceBtn').onclick = () => {
     store.set('sk-name', $('nameIn').value);
+    const cur = store.get('sk-prac-diff', 0) | 0;
+    modal(`<h2>${t('diff')}</h2><div class="row">${[0, 1, 2, 3].map(d => `<button class="btn${d === cur ? ' primary' : ''}" data-a="pd" data-d="${d}">${t(d ? 'lv' + d + 's' : 'diffMix')}</button>`).join('')}</div><button class="btn ghost" data-a="close">${t('close')}</button>`,
+      (a, b) => { if (a === 'pd') { closeModal(); store.set('sk-prac-diff', +b.dataset.d); startPractice(+b.dataset.d); } });
+  };
+  function startPractice(diff) {
     A.mode = 'host'; A.code = null; A.me = 'H';
     A.hostNet = { send() {}, close() {} };
-    A.game = new SK.GameHost({ hostId: 'H', settings: { custom: SK.Practice.WORDS.join(','), customOnly: true, rounds: 2, drawTime: 60, hints: 2 }, send: (id, m) => { if (id === 'H') queueMicrotask(() => recv(m)); } });
+    // التدريب يستخدم نفس قوائم الكلمات وفئات غرفتك الأخيرة، مع الصعوبة المختارة
+    const base = Object.assign({}, SK.DEFAULTS, settingsSaved);
+    const settings = { lang: base.lang, cats: base.cats, custom: base.custom, customOnly: base.customOnly, diff, rounds: 2, drawTime: 60, hints: 2 };
+    A.game = new SK.GameHost({ hostId: 'H', settings, recent: store.get('sk-recent', []), onRecent: saveRecent, send: (id, m) => { if (id === 'H') queueMicrotask(() => recv(m)); } });
     A.game.handle('H', { t: 'hello', name: myName(), avatar: A.avatar, token: A.token });
     A.practice = SK.Practice.start({ game: A.game });
     clearInterval(A.tickT); A.tickT = setInterval(() => A.game && A.game.tick(), 250);
     setTimeout(() => A.game && A.game.start(), 300);
-  };
+  }
   function send(m) {
     if (A.mode === 'host') A.game.handle('H', m);
     else if (A.mode === 'client' && A.cl) A.cl.send(m);
@@ -568,7 +578,7 @@
   $('soloStart').onclick = () => {
     if (A.soloPlayers.length < 2) { toast(t('soloMin')); return; }
     const ids = A.soloPlayers.map((p, i) => 'P' + i);
-    A.game = new SK.GameHost({ hostId: ids[0], settings: Object.assign({}, A.soloSettings, { maxPlayers: 16 }), send: (id, m) => { if (id !== ids[0]) return; if (m.t === 'clear') board.clear(true); if (m.t === 'chat' && m.k === 'correct') addChat(m); } });
+    A.game = new SK.GameHost({ hostId: ids[0], settings: Object.assign({}, A.soloSettings, { maxPlayers: 16 }), recent: store.get('sk-recent', []), onRecent: saveRecent, send: (id, m) => { if (id !== ids[0]) return; if (m.t === 'clear') board.clear(true); if (m.t === 'chat' && m.k === 'correct') addChat(m); } });
     A.soloIds = ids;
     A.soloPlayers.forEach((p, i) => A.game.handle(ids[i], { t: 'hello', name: p.name, avatar: p.avatar, token: ids[i] }));
     A.game.start();

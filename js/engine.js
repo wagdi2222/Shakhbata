@@ -1,7 +1,7 @@
 /* شخبطة — منطق اللعبة عند المضيف (المضيف هو الحكم). لا يعتمد على المتصفح، ويُختبر في Node. */
 (function (root) {
   const W = (root.SK && root.SK.CATS) ? root.SK : (typeof require !== 'undefined' ? require('./words.js') : { CATS: [], LEVEL: {} });
-  const CATS = W.CATS, LEVELMAP = W.LEVEL || {};
+  const CATS = W.CATS, LEVELMAP = W.LEVEL || {}, TYPEMAP = W.TYPE || {};
 
   // ---------- مطابقة الكلمات ----------
   function norm(s) {
@@ -41,6 +41,7 @@
   // صعوبة الكلمة: 1 سهلة، 2 متوسطة، 3 صعبة (الأفعال صعبة دائمًا)
   const RECENT_MAX = 600;
   function level(w) { if (LEVELMAP[w]) return LEVELMAP[w]; const n = [...String(w).replace(/\s/g, '')].length; return n <= 3 ? 1 : n <= 5 ? 2 : 3; }
+  function typeOf(w, custom) { return TYPEMAP[w] || (custom ? 'custom' : null); }
   const MULT = { 1: 1, 2: 1.15, 3: 1.3 };
   const DEFAULTS = { lang: 'ar', cats: ['easy', 'medium', 'hard', 'animals', 'food', 'home', 'heritage', 'nature', 'transport'], drawTime: 80, rounds: 3, choices: 3, hints: 2, goal: 0, diff: 0, custom: '', customOnly: false, maxPlayers: 12 };
   const CHOOSE_TIME = 15, REVEAL_TIME = 6;
@@ -89,16 +90,34 @@
       }
       if (this.players.has(id)) { const p = this.players.get(id); p.connected = true; this.sync(); this.sendBoard(id); return p; }
       if (info.token && this.banned.has(info.token)) { this.send(id, { t: 'kicked' }); return null; }
+      // لاعب خرج ورجع باسمه نفسه (من نافذة أو جهاز جديد): يأخذ مكانه ونقاطه
+      const nm0 = clean(info.name, 16);
+      const same = nm0 && [...this.players.values()].find(q => !q.connected && q.name === nm0 && q.id !== id && !(q.token && this.banned.has(q.token)));
+      if (same) { const tk = info.token || same.token || 'n:' + nm0 + ':' + this.seq; same.token = tk; return this.join(id, Object.assign({}, info, { token: tk })); }
       if (this.connected().length >= this.settings.maxPlayers) { this.send(id, { t: 'full' }); return null; }
       let nm = clean(info.name, 16) || 'لاعب';
       const taken = new Set([...this.players.values()].map(q => q.name));
       if (taken.has(nm)) { let k = 2; while (taken.has(nm + ' ' + k)) k++; nm = nm + ' ' + k; }
+      const back = this.unstash(info, nm);
       const p = { id, name: nm, avatar: info.avatar | 0, token: info.token || '', score: 0, connected: true, goneAt: 0, joined: this.seq++ };
+      if (back) { p.wins = back.wins; if (back.game === (this.gameNo | 0) && this.phase !== 'lobby') p.score = back.score; }
       this.players.set(id, p);
       if (this.phase !== 'lobby' && this.phase !== 'over') this.order.push(id);
-      this.sys('join', { name: p.name });
+      this.sys(back ? 'rejoin' : 'join', { name: p.name });
       this.sync(); this.sendBoard(id);
       return p;
+    }
+    // نحفظ نقاط من خرج حتى لو رجع بعد مدة أو من جهاز/نافذة جديدة (يُعرف برمزه أو باسمه)
+    stash(p) {
+      if (!this.gone) this.gone = [];
+      this.gone = this.gone.filter(g => g.name !== p.name && !(p.token && g.token === p.token));
+      this.gone.push({ name: p.name, token: p.token, avatar: p.avatar, score: p.score | 0, wins: p.wins | 0, game: this.gameNo | 0 });
+      if (this.gone.length > 40) this.gone.shift();
+    }
+    unstash(info, nm) {
+      if (!this.gone) return null;
+      const i = this.gone.findIndex(g => (info.token && g.token === info.token) || g.name === nm);
+      return i < 0 ? null : this.gone.splice(i, 1)[0];
     }
     leave(id, hard) {
       const p = this.players.get(id); if (!p) return;
@@ -111,6 +130,7 @@
       this.sync();
     }
     remove(id) {
+      const gp = this.players.get(id); if (gp) this.stash(gp);
       this.players.delete(id);
       const i = this.order.indexOf(id);
       if (i >= 0) { this.order.splice(i, 1); if (i <= this.turnIdx) this.turnIdx--; }
@@ -127,7 +147,7 @@
         case 'start': if (isHost && (this.phase === 'lobby' || this.phase === 'over')) this.start(); break;
         case 'lobby': if (isHost) this.toLobby('host'); break;
         case 'again': if (this.phase === 'over' && !this.flood(p, 'a')) this.sys('again', { name: p.name }); break;
-        case 'kick': if (isHost && m.id !== this.hostId && this.players.has(m.id)) { this.send(m.id, { t: 'kicked' }); if (this.players.get(m.id).token) this.banned.add(this.players.get(m.id).token); const n = this.players.get(m.id).name; this.leave(m.id, true); this.sys('kick', { name: n }); this.sync(); } break;
+        case 'kick': if (isHost && m.id !== this.hostId && this.players.has(m.id)) { this.send(m.id, { t: 'kicked' }); if (this.players.get(m.id).token) this.banned.add(this.players.get(m.id).token); const n = this.players.get(m.id).name; this.leave(m.id, true); if (this.gone) this.gone = this.gone.filter(g => g.name !== n); this.sys('kick', { name: n }); this.sync(); } break;
         case 'choose': if (isDrawer && this.phase === 'choosing') this.beginDrawing(m.i | 0); break;
         case 'reroll': if (isDrawer && this.phase === 'choosing' && !this.rerolled) { this.rerolled = true; this.choices = this.pickWords(this.settings.choices); this.sync(); } break;
         case 'draw': if (isDrawer && this.phase === 'drawing') this.drawOp(m.o); break;
@@ -149,7 +169,7 @@
       if (s.choices) S.choices = clamp(s.choices | 0, 1, 5);
       if (s.hints != null) S.hints = clamp(s.hints | 0, 0, 5);
       if (s.diff != null) S.diff = [0, 1, 2, 3].includes(s.diff | 0) ? s.diff | 0 : 0;
-      if (s.goal != null) S.goal = [0, 150, 300, 500].includes(s.goal | 0) ? s.goal | 0 : 0;
+      if (s.goal != null) S.goal = [0, 150, 300, 500, 1000].includes(s.goal | 0) ? s.goal | 0 : 0;
       if (typeof s.custom === 'string') S.custom = s.custom.slice(0, 4000);
       if (s.customOnly != null) S.customOnly = !!s.customOnly;
       if (s.maxPlayers) S.maxPlayers = clamp(s.maxPlayers | 0, 2, 16);
@@ -157,7 +177,8 @@
     // ---------- سير اللعب ----------
     start() {
       if (this.connected().length < 2) { this.send(this.hostId, { t: 'err', k: 'need2' }); return; }
-      for (const p of [...this.players.values()]) { if (!p.connected) this.players.delete(p.id); else p.score = 0; }
+      for (const p of [...this.players.values()]) { if (!p.connected) { this.stash(p); this.players.delete(p.id); } else p.score = 0; }
+      this.gameNo = (this.gameNo | 0) + 1; if (this.gone) this.gone.forEach(g => { g.score = 0; });
       this.order = [...this.players.values()].sort((a, b) => a.joined - b.joined).map(p => p.id);
       this.round = 1; this.turnIdx = -1; this.used.clear(); this.stats = {};
       this.sys('start', {});
@@ -165,7 +186,7 @@
     }
     toLobby(why) {
       this.phase = 'lobby'; this.drawer = null; this.word = null; this.ops = []; this.round = 0;
-      for (const p of [...this.players.values()]) if (!p.connected) this.players.delete(p.id);
+      for (const p of [...this.players.values()]) if (!p.connected) { this.stash(p); this.players.delete(p.id); }
       this.sys('lobby', { why }); this.bcast({ t: 'clear' }); this.sync();
     }
     nextTurn() {
@@ -403,7 +424,7 @@
         t: 'state', you: forId, host: this.hostId, phase: this.phase, round: this.round, rounds: this.settings.rounds,
         settings: this.settings, drawer: this.drawer,
         players: [...this.players.values()].sort((a, b) => a.joined - b.joined).map(p => ({ id: p.id, name: p.name, avatar: p.avatar, score: p.score, wins: p.wins || 0, on: p.connected, ok: this.guessed.includes(p.id), pts: this.turnPts[p.id] || 0 })),
-        word: this.mask(forId), wordLen: this.word ? [...this.word].length : 0,
+        word: this.mask(forId), wtype: this.phase === 'drawing' && this.word ? typeOf(this.word, true) : null, wordLen: this.word ? [...this.word].length : 0,
         choices: forId === this.drawer ? this.choices : null,
         levels: forId === this.drawer && this.choices ? this.choices.map(level) : null,
         left: Math.max(0, this.deadline - this.now()), total: this.phase === 'drawing' ? this.settings.drawTime * 1000 : this.phase === 'choosing' ? CHOOSE_TIME * 1000 : REVEAL_TIME * 1000,
@@ -416,13 +437,13 @@
     }
     // حفظ واستعادة الغرفة إذا أعاد المضيف تحميل الصفحة
     save() {
-      return { v: 1, settings: this.settings, players: [...this.players.values()].map(p => Object.assign({}, p)), order: this.order, round: this.round, turnIdx: this.turnIdx, used: [...this.used], recent: this.recent.slice(-RECENT_MAX), seq: this.seq, phase: this.phase };
+      return { v: 1, settings: this.settings, players: [...this.players.values()].map(p => Object.assign({}, p)), order: this.order, round: this.round, turnIdx: this.turnIdx, used: [...this.used], recent: this.recent.slice(-RECENT_MAX), gone: this.gone || [], gameNo: this.gameNo | 0, seq: this.seq, phase: this.phase };
     }
     static restore(d, o) {
       const g = new GameHost(o);
       Object.assign(g.settings, d.settings || {});
       for (const p of d.players || []) { p.connected = false; p.goneAt = g.now(); g.players.set(p.id, p); }
-      g.order = d.order || []; g.round = d.round || 0; g.turnIdx = d.turnIdx == null ? -1 : d.turnIdx; g.used = new Set(d.used || []); if (Array.isArray(d.recent) && d.recent.length > g.recent.length) g.recent = d.recent.slice(-RECENT_MAX); g.seq = d.seq || g.players.size;
+      g.order = d.order || []; g.round = d.round || 0; g.turnIdx = d.turnIdx == null ? -1 : d.turnIdx; g.used = new Set(d.used || []); if (Array.isArray(d.recent) && d.recent.length > g.recent.length) g.recent = d.recent.slice(-RECENT_MAX); g.seq = d.seq || g.players.size; g.gone = Array.isArray(d.gone) ? d.gone : []; g.gameNo = d.gameNo | 0;
       if (d.phase === 'lobby' || d.phase === 'over' || !g.round) g.phase = d.phase === 'over' ? 'over' : 'lobby';
       else { g.phase = 'reveal'; g.lastWord = ''; g.lastWhy = 'resume'; g.phaseStart = g.now(); g.deadline = g.now() + 12000; }
       return g;
@@ -433,7 +454,7 @@
   function clean(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n); }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, isNaN(v) ? a : v)); }
 
-  const api = { level, GameHost, norm, checkGuess, containsWord, DEFAULTS, CHOOSE_TIME, REVEAL_TIME, clean };
+  const api = { level, typeOf, GameHost, norm, checkGuess, containsWord, DEFAULTS, CHOOSE_TIME, REVEAL_TIME, clean };
   root.SK = root.SK || {}; Object.assign(root.SK, api);
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

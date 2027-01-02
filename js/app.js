@@ -39,6 +39,7 @@
   $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
   function avatarHTML(i, cls) { i = (i | 0) % AV.length; return `<span class="av ${cls || ''}" style="background:${AVC[i]}">${AV[i]}</span>`; }
   function nameOf(id) { const p = A.st && A.st.players.find(x => x.id === id); return p ? p.name : ''; }
+  function typeLabel(k) { const v = SK.TYPES && SK.TYPES[k]; return v ? v[SK.i18n.lang === 'en' ? 1 : 0] : ''; }
   function myName() { return ($('nameIn').value || '').trim().slice(0, 16) || (SK.i18n.lang === 'ar' ? 'لاعب' : 'Player') + ' ' + (1 + Math.floor(Math.random() * 99)); }
 
   // ---------- الشاشة الرئيسية ----------
@@ -49,7 +50,7 @@
     $('soundBtn').textContent = t(SK.Sound.on ? 'soundOn' : 'soundOff');
     $('langBtn').textContent = t('lang');
     $('netNote').textContent = IN_ARTIFACT ? t('noNet') : '';
-    if (IN_ARTIFACT) { $('soloBtn').className = 'btn big primary'; $('practiceBtn').className = 'btn big'; $('createBtn').className = 'btn ghost'; $('soloBtn').parentNode.prepend($('practiceBtn')); $('soloBtn').parentNode.prepend($('soloBtn')); }
+    if (IN_ARTIFACT) { $('scanBtn').style.display = 'none'; $('soloBtn').className = 'btn big primary'; $('practiceBtn').className = 'btn big'; $('createBtn').className = 'btn ghost'; $('soloBtn').parentNode.prepend($('practiceBtn')); $('soloBtn').parentNode.prepend($('soloBtn')); }
     const h = location.hash.replace('#', '').toUpperCase();
     if (/^[A-Z0-9]{4,6}$/.test(h) && !IN_ARTIFACT) { $('codeIn').value = h; $('joinBtn').classList.add('primary'); $('createBtn').className = 'btn ghost'; $('joinBtn').textContent = t('joinRoom'); }
   }
@@ -137,6 +138,52 @@
     else if (A.mode === 'client' && A.cl) A.cl.send(m);
     else if (A.mode === 'solo') soloSend(m);
   }
+
+  // ---------- مسح رمز QR بالكاميرا للانضمام ----------
+  function codeFromText(txt) {
+    txt = String(txt || '').trim();
+    const m = txt.match(/#([A-Za-z0-9]{4,6})\b/) || txt.match(/^([A-Za-z0-9]{4,6})$/);
+    return m ? m[1].toUpperCase() : null;
+  }
+  function loadJsQR() {
+    if (window.jsQR) return Promise.resolve(window.jsQR);
+    return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'vendor/jsQR.js'; sc.onload = () => ok(window.jsQR); sc.onerror = no; document.head.appendChild(sc); });
+  }
+  $('scanBtn').onclick = async () => {
+    if (IN_ARTIFACT || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast(t('scanNo'), 5000); return; }
+    store.set('sk-name', $('nameIn').value);
+    let stream = null, stop = false, raf = 0;
+    const end = () => { stop = true; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(tr => tr.stop()); };
+    modal(`<h2>${t('scan')}</h2><p class="muted">${t('scanHint')}</p><div class="scanbox"><video id="scanVid" playsinline muted></video><i class="scanframe"></i></div><button class="btn ghost" data-a="close">${t('close')}</button>`);
+    const obs = new MutationObserver(() => { if (!$('modal').classList.contains('on')) { end(); obs.disconnect(); } });
+    obs.observe($('modal'), { attributes: true, attributeFilter: ['class'] });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    } catch (e) { closeModal(); toast(t('scanNo'), 5000); return; }
+    if (stop) { end(); return; }
+    const v = $('scanVid'); v.srcObject = stream; try { await v.play(); } catch (e) {}
+    let detect;
+    if ('BarcodeDetector' in window) {
+      try { const bd = new BarcodeDetector({ formats: ['qr_code'] }); detect = async () => { const r = await bd.detect(v); return r[0] && r[0].rawValue; }; } catch (e) {}
+    }
+    if (!detect) {
+      try { const jsQR = await loadJsQR(); const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+        detect = async () => { const w = v.videoWidth, h = v.videoHeight; if (!w) return null; const sc = Math.min(1, 640 / Math.max(w, h)); cv.width = w * sc | 0; cv.height = h * sc | 0; cx.drawImage(v, 0, 0, cv.width, cv.height); const r = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' }); return r && r.data; };
+      } catch (e) { end(); closeModal(); toast(t('scanNo'), 5000); return; }
+    }
+    let busy = false;
+    const loop = async () => {
+      if (stop) return;
+      if (!busy && v.readyState >= 2) {
+        busy = true;
+        try { const txt = await detect(); const code = codeFromText(txt); if (code) { end(); closeModal(); buzz(60); $('codeIn').value = code; $('joinBtn').click(); return; } } catch (e) {}
+        busy = false;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+  };
+  window.SKcodeFromText = codeFromText; // للاختبار
 
   // ---------- الانضمام (لاعب) ----------
   $('joinBtn').onclick = () => {
@@ -287,6 +334,8 @@
     if (s.phase !== A.lastPhase || s.drawer !== A.lastDrawer) {
       if (s.phase === 'choosing' && s.drawer === me && !solo) { SK.Sound.turn(); buzz(120); }
       if (s.phase === 'reveal') { SK.Sound.reveal(); snapGallery(s); }
+      // تلميح نوع الكلمة لمن يخمّن عند بداية الرسم
+      if (s.phase === 'drawing' && s.wtype && !isDrawer) { toast(t('wtype', { ty: typeLabel(s.wtype) }), 3000); addChat({ t: 'chat', k: 'sys', s: 'wtype', ty: s.wtype }); }
       if (s.phase === 'choosing' && (A.lastPhase === 'lobby' || A.lastPhase === 'over' || !A.lastPhase)) A.gallery = [];
       if (s.phase === 'over') SK.Sound.win();
       if (s.phase === 'choosing') { A.peeking = false; if (solo) A.soloGate = s.drawer; }
@@ -299,7 +348,8 @@
     const w = solo && s.phase === 'drawing' && !A.peeking ? s.mask : s.word;
     if (s.phase === 'drawing' || s.phase === 'reveal') {
       const known = isDrawer || (s.players.find(p => p.id === me) || {}).ok || s.phase === 'reveal' || (solo && A.peeking);
-      $('wordBox').innerHTML = known ? `<span class="known">${esc(w)}</span>` : `<span class="cells">${[...(w || '')].map(ch => ch === ' ' ? '<i class="gap"></i>' : `<i>${ch === '_' ? '' : esc(ch)}</i>`).join('')}</span><small>${s.wordLen ? [...(s.word || '')].filter(c => c !== ' ').length : ''}</small>`;
+      const wt = s.phase === 'drawing' && s.wtype ? `<em class="wtype">${esc(t('wtype', { ty: typeLabel(s.wtype) }))}</em>` : '';
+      $('wordBox').innerHTML = (known ? `<span class="known">${esc(w)}</span>` : `<span class="cells">${[...(w || '')].map(ch => ch === ' ' ? '<i class="gap"></i>' : `<i>${ch === '_' ? '' : esc(ch)}</i>`).join('')}</span><small>${s.wordLen ? [...(s.word || '')].filter(c => c !== ' ').length : ''}</small>`) + wt;
     } else $('wordBox').textContent = s.phase === 'choosing' ? (isDrawer ? t('yourTurn') : t('choosing', { n: drawerName })) : '';
     // اللاعبون
     const ranked = [...s.players].sort((a, b) => b.score - a.score);
@@ -457,7 +507,7 @@
   function addChat(m) {
     const log = $('chatLog'); let h = '', cls = m.k;
     if (m.k === 'msg' || m.k === 'inner') { h = `${avatarHTML(m.a, 'sm')}<b><bdi>${esc(m.n)}</bdi>:</b> <bdi>${esc(m.x)}</bdi>`; if (m.id !== A.me) SK.Sound.msg(); }
-    else if (m.k === 'sys') { if (m.s === 'lobby' && m.why === 'few') h = t('lobby_few'); else h = t('sys_' + m.s, { name: '<bdi>' + esc(m.name) + '</bdi>', n: m.n, of: m.of }); if (m.s === 'join') SK.Sound.join(); if (m.s === 'again' && A.st && A.me === A.st.host) { toast(t('sys_again', { name: m.name }), 3000); SK.Sound.join(); } }
+    else if (m.k === 'sys') { if (m.s === 'lobby' && m.why === 'few') h = t('lobby_few'); else if (m.s === 'wtype') h = esc(t('wtype', { ty: typeLabel(m.ty) })); else h = t('sys_' + m.s, { name: '<bdi>' + esc(m.name) + '</bdi>', n: m.n, of: m.of }); if (m.s === 'join') SK.Sound.join(); if (m.s === 'again' && A.st && A.me === A.st.host) { toast(t('sys_again', { name: m.name }), 3000); SK.Sound.join(); } }
     else if (m.k === 'correct') { h = `${avatarHTML(m.a, 'sm')}<b>${t('correct', { name: '<bdi>' + esc(m.n) + '</bdi>', pts: '<bdi dir="ltr">+' + (m.pts | 0) + '</bdi>' })}</b>`; m.id === A.me ? SK.Sound.mine() : SK.Sound.correct(); if (m.id === A.me) { floater('🎉'); buzz([30, 40, 60]); } }
     else if (m.k === 'close') { h = t('closeG', { x: esc(m.x) }); SK.Sound.close(); }
     else return;

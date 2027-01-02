@@ -40,6 +40,7 @@
 
   // صعوبة الكلمة: 1 سهلة، 2 متوسطة، 3 صعبة (الأفعال صعبة دائمًا)
   const RECENT_MAX = 600;
+  const MAX_WORDS = 2; // كلمة التخمين كلمة أو كلمتان فقط
   function level(w) { if (LEVELMAP[w]) return LEVELMAP[w]; const n = [...String(w).replace(/\s/g, '')].length; return n <= 3 ? 1 : n <= 5 ? 2 : 3; }
   function typeOf(w, custom) { return TYPEMAP[w] || (custom ? 'custom' : null); }
   const MULT = { 1: 1, 2: 1.15, 3: 1.3 };
@@ -213,13 +214,13 @@
     }
     pool() {
       const S = this.settings;
-      const custom = S.custom.split(/[,،\n]/).map(w => w.trim()).filter(w => w && w.length <= 30);
+      const custom = S.custom.split(/[,،\n]/).map(w => w.trim().replace(/\s+/g, ' ')).filter(w => w && w.length <= 30 && w.split(' ').length <= MAX_WORDS);
       let words = S.customOnly && custom.length >= 3 ? [] : CATS.filter(c => S.cats.includes(c.k)).flatMap(c => S.lang === 'en' ? c.wen : c.war);
       if (!words.length && !custom.length) words = CATS[0][S.lang === 'en' ? 'wen' : 'war'];
       let all = [...new Set(words.concat(custom))];
       // تصفية حسب الصعوبة المختارة (كلمات الشلة الخاصة تبقى دائمًا)
       if (S.diff > 0) { const f = all.filter(w => level(w) === S.diff || custom.includes(w)); if (f.length >= 6) all = f; }
-      return all;
+      return all.filter(w => w.split(' ').length <= MAX_WORDS);
     }
     pickWords(n) {
       const all = this.pool(), cur = this.choices || [];
